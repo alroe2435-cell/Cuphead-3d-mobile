@@ -26,54 +26,82 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p source tool output
-          curl -fL --retry 3 "$SOURCE_URL" -o source/Cuphead_FPS.zip
+          curl -fL --retry 3 --retry-all-errors "$SOURCE_URL" -o source/Cuphead_FPS.zip
           echo "7cc44ad58d656a8fbe666b6c102d3c370cf898ef23c7d6c78d8e504e88318ca1  source/Cuphead_FPS.zip" | sha256sum -c -
           unzip -q source/Cuphead_FPS.zip -d source/game
-          find source/game -maxdepth 3 -type d -name 'Cuphead FPS_Data' -print -quit | grep -q .
-          echo "Original archive verified and extracted."
+          GAME_ROOT="$(find "$GITHUB_WORKSPACE/source/game" -maxdepth 3 -type f -name 'Cuphead FPS.exe' -printf '%h\\n' | head -n 1)"
+          test -n "$GAME_ROOT"
+          printf '%s\\n' "$GAME_ROOT" > output/game-root.txt
+          echo "Original archive verified and extracted: $GAME_ROOT"
 
       - name: Download AssetRipper 2.1.0
         run: |
           set -euo pipefail
-          curl -fL --retry 3 https://github.com/AssetRipper/AssetRipper/releases/download/2.1.0/AssetRipper_linux_x64.tar.xz -o tool/AssetRipper.tar.xz
+          curl -fL --retry 3 --retry-all-errors https://github.com/AssetRipper/AssetRipper/releases/download/2.1.0/AssetRipper_linux_x64.tar.xz -o tool/AssetRipper.tar.xz
           echo "e16805bfc0161f5dd5387c2e8575c8ba3de871b7cb14c2410a9f74df3fa55e6f  tool/AssetRipper.tar.xz" | sha256sum -c -
           tar -xJf tool/AssetRipper.tar.xz -C tool
-          RIPPER_BIN="$(find tool -maxdepth 3 -type f -perm -111 -print -quit)"
+          RIPPER_BIN="$(find tool -maxdepth 4 -type f -perm -111 -print -quit)"
           test -n "$RIPPER_BIN"
           echo "AssetRipper executable: $RIPPER_BIN"
+          "$RIPPER_BIN" --help > output/assetripper-help.txt 2>&1 || true
           echo "RIPPER_BIN=$RIPPER_BIN" >> "$GITHUB_ENV"
 
       - name: Load original game and export Unity project
         run: |
-          set -euo pipefail
-          GAME_ROOT="$(find "$GITHUB_WORKSPACE/source/game" -maxdepth 3 -type f -name 'Cuphead FPS.exe' -printf '%h\n' | head -n 1)"
-          test -n "$GAME_ROOT"
-          "$RIPPER_BIN" --headless --port 8080 > tool/assetripper.log 2>&1 &
+          set -uo pipefail
+          GAME_ROOT="$(cat output/game-root.txt)"
+          mkdir -p output/UnityProject
+          "$RIPPER_BIN" --headless --port 8080 --logPath "$GITHUB_WORKSPACE/output/assetripper.log" > output/assetripper-console.log 2>&1 &
           RIPPER_PID=$!
+          echo "$RIPPER_PID" > output/assetripper.pid
           cleanup() { kill "$RIPPER_PID" 2>/dev/null || true; }
           trap cleanup EXIT
-          for i in $(seq 1 120); do
-            if curl -fsS http://127.0.0.1:8080/ >/dev/null; then break; fi
-            if ! kill -0 "$RIPPER_PID" 2>/dev/null; then cat tool/assetripper.log; exit 1; fi
+          READY=0
+          for i in $(seq 1 90); do
+            if curl --connect-timeout 2 --max-time 5 -sS -o output/health-response.txt -w '%{http_code}' http://127.0.0.1:8080/ > output/health-status.txt 2> output/health-error.txt; then
+              READY=1
+              break
+            fi
+            if ! kill -0 "$RIPPER_PID" 2>/dev/null; then
+              echo "AssetRipper exited before opening its local HTTP server." | tee output/server-failure.txt
+              break
+            fi
             sleep 2
           done
-          curl -fsS http://127.0.0.1:8080/ >/dev/null
-          curl -fsS -X POST --data-urlencode "Path=$GAME_ROOT" http://127.0.0.1:8080/LoadFolder -o /dev/null
-          mkdir -p output/UnityProject
-          curl -fsS -X POST --data-urlencode "Path=$GITHUB_WORKSPACE/output/UnityProject" --data-urlencode "CreateSubfolder=false" http://127.0.0.1:8080/Export/UnityProject -o /dev/null
+          if [ "$READY" -ne 1 ]; then
+            echo "AssetRipper local server did not become reachable."
+            ps -fp "$RIPPER_PID" || true
+            cat output/assetripper-console.log || true
+            cat output/assetripper.log || true
+            cat output/health-error.txt || true
+            exit 1
+          fi
+          echo "AssetRipper local server is reachable."
+          curl --connect-timeout 10 --max-time 7200 -fsS -X POST --data-urlencode "Path=$GAME_ROOT" http://127.0.0.1:8080/LoadFolder -o output/load-response.txt
+          curl --connect-timeout 10 --max-time 7200 -fsS -X POST --data-urlencode "Path=$GITHUB_WORKSPACE/output/UnityProject" --data-urlencode "CreateSubfolder=false" http://127.0.0.1:8080/Export/UnityProject -o output/export-response.txt
           test -d output/UnityProject/Assets
           test -d output/UnityProject/ProjectSettings
           echo "Unity project export completed."
           find output/UnityProject -type f | wc -l | tee output/file-count.txt
           du -sh output/UnityProject | tee output/export-size.txt
-          find output/UnityProject/Assets -type f | sed 's/.*\.//' | tr '[:upper:]' '[:lower:]' | sort | uniq -c | sort -nr | head -40 > output/asset-extension-inventory.txt
-          cp tool/assetripper.log output/assetripper.log
+          find output/UnityProject/Assets -type f | sed 's/.*\\.//' | tr '[:upper:]' '[:lower:]' | sort | uniq -c | sort -nr | head -40 > output/asset-extension-inventory.txt
+
+      - name: Upload extraction diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuphead-assetripper-diagnostics
+          path: output/
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 1
 
       - name: Upload reconstructed Unity project
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: cuphead-original-unity-project
-          path: output/
+          path: output/UnityProject/
           if-no-files-found: error
           retention-days: 7
           compression-level: 1
