@@ -21,6 +21,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
+      - name: Checkout porting patches
+        uses: actions/checkout@v4
+
       - name: Download reconstructed Unity project
         uses: actions/download-artifact@v4
         with:
@@ -39,6 +42,15 @@ jobs:
           test -d project/Assets
           test -d project/ProjectSettings
           echo "Project archive extracted and required folders verified."
+
+      - name: Apply mobile touch controls to original gameplay scripts
+        run: |
+          set -euo pipefail
+          python3 android-port/apply-touch-controls.py project
+          test -f project/Assets/Scripts/Assembly-CSharp/MobileInput.cs
+          grep -q 'MobileInput.Move' project/Assets/Scripts/Assembly-CSharp/PlayerMovement.cs
+          grep -q 'MobileInput.FireHeld' project/Assets/Scripts/Assembly-CSharp/ShootManager.cs
+          echo "Touch controls applied and source-level assertions passed."
 
       - name: Audit Android portability and create implementation map
         run: |
@@ -82,6 +94,8 @@ jobs:
           if player.exists():
               txt=player.read_text(errors="replace")
               add("Platform/build-setting markers", [line.strip()[:240] for line in txt.splitlines() if re.search(r"(?i)Android|iPhone|Standalone|scriptingBackend|apiCompatibility|bundleVersion|companyName|productName|graphicsApi|vulkan|gles",line)][:300])
+          touch_patch=root/"ANDROID-TOUCH-PATCH.txt"
+          add("Applied mobile input patch", touch_patch.read_text(errors="replace").splitlines() if touch_patch.exists() else ["Touch patch summary missing"])
           add("Android readiness checks", [
               "Android Build Support module: not proven by an exported project",
               "Android SDK/NDK/JDK configuration: not present as a guaranteed build environment",
@@ -93,10 +107,18 @@ jobs:
           print("\n".join(report[:260]))
           PY
 
-      - name: Upload Android port preflight report
+      - name: Package patched Unity source project
+        run: |
+          set -euo pipefail
+          tar -czf report/cuphead-android-patched-project.tar.gz -C project .
+          tar -tzf report/cuphead-android-patched-project.tar.gz > report/patched-project-file-list.txt
+          sha256sum report/cuphead-android-patched-project.tar.gz | tee report/patched-project-sha256.txt
+
+      - name: Upload Android port preflight and patched source
         uses: actions/upload-artifact@v4
         with:
           name: cuphead-android-port-preflight
-          path: report/ANDROID-PORT-PREFLIGHT.txt
+          path: report/
           if-no-files-found: error
           retention-days: 14
+          compression-level: 1
