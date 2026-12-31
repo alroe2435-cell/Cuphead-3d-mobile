@@ -60,7 +60,6 @@ text, count = re.subn(pattern, replacement, text, count=1, flags=re.S)
 if count != 1:
     raise SystemExit("GameManager.Update could not be patched safely")
 p.write_text(text, encoding="utf-8")
-replace_once(source/"GameManager.cs", 'pauseMenu.SetActive(false);', 'pauseMenu.SetActive(false);\\n\\t\\tescapePressed = false;')
 replace_once(source/"TutorialManager.cs", 'Input.GetMouseButtonDown(0)', 'MobileInput.AnyTapDown')
 
 # Touch movement also drives the original walk animation and footstep loop.
