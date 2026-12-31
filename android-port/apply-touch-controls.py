@@ -21,7 +21,7 @@ replace_once(source/"MouseLook.cs", 'float num2 = Input.GetAxis("Mouse Y") * mou
 replace_once(source/"ShootManager.cs", 'Input.GetMouseButtonDown(0)', 'MobileInput.FireDown')
 replace_once(source/"ShootManager.cs", 'Input.GetMouseButton(0)', 'MobileInput.FireHeld')
 replace_once(source/"ShootManager.cs", 'Input.GetMouseButtonUp(0)', 'MobileInput.FireUp', 2)
-replace_once(source/"ShootManager.cs", 'Input.GetMouseButtonDown(1)', 'MobileInput.SuperDown')
+replace_once(source/"ShootManager.cs", 'Input.GetMouseButtonDown(1)', 'MobileInput.SuperDown', 2)
 replace_once(source/"CharacterDash.cs", 'Input.GetKeyDown((KeyCode)304)', '(Input.GetKeyDown((KeyCode)304) || MobileInput.DashDown)')
 
 # Replace the complete method so one pause press cannot pause and resume in the same frame.
@@ -54,6 +54,29 @@ if count != 1:
     raise SystemExit("GameManager.Update could not be patched safely")
 p.write_text(text, encoding="utf-8")
 replace_once(source/"TutorialManager.cs", 'Input.GetMouseButtonDown(0)', 'MobileInput.AnyTapDown')
+
+# Touch movement also drives the original walk animation and footstep loop.
+p = source/"PlayerMovement.cs"
+text = p.read_text(encoding="utf-8")
+pattern = r'private void PlayerMovementAnim\(\)\s*\{.*?\n\t\}'
+replacement = '''private void PlayerMovementAnim()
+\t{
+\t\tbool moving = MobileInput.Move.sqrMagnitude > 0.01f || Input.GetKey((KeyCode)119) || Input.GetKey((KeyCode)97) || Input.GetKey((KeyCode)115) || Input.GetKey((KeyCode)100);
+\t\tif (moving)
+\t\t{
+\t\t\tplayerAnim.SetFloat("Speed", 1f);
+\t\t\tif (!sfxPlayer.isPlaying) sfxPlayer.Play();
+\t\t}
+\t\telse
+\t\t{
+\t\t\tplayerAnim.SetFloat("Speed", 0f);
+\t\t\tsfxPlayer.Stop();
+\t\t}
+\t}'''
+text, count = re.subn(pattern, replacement, text, count=1, flags=re.S)
+if count != 1:
+    raise SystemExit("PlayerMovementAnim could not be patched safely")
+p.write_text(text, encoding="utf-8")
 
 # Keep the original assets and scene references; only add one input adapter and patch gameplay input.
 repo_mobile = Path(__file__).with_name("MobileInput.cs")
