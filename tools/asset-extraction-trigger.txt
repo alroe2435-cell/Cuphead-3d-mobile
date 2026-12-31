@@ -1,1 +1,1 @@
-Trigger extraction for the revised AssetRipper-compatible Android touch patch. Original source assets remain unchanged.
+Trigger extraction for the updated touch patcher without the unsupported pause-menu assumption.
