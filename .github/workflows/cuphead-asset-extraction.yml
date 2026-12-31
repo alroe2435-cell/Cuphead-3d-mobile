@@ -1,6 +1,10 @@
 name: Cuphead 3D - Extract Original Unity Project
 
 on:
+  push:
+    paths:
+      - '.github/workflows/cuphead-asset-extraction.yml'
+      - 'tools/asset-extraction-trigger.txt'
   workflow_dispatch:
 
 permissions:
