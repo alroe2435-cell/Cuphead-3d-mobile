@@ -1,0 +1,96 @@
+name: Cuphead Android Port - Source Audit
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/cuphead-source-audit.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Download and verify Fun release archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            "https://github.com/alroe2435-cell/Cuphead-3d-mobile/releases/download/Fun/Cuphead_FPS.zip" \
+            -o Cuphead_FPS.zip
+          echo "7cc44ad58d656a8fbe666b6c102d3c370cf898ef23c7d6c78d8e504e88318ca1  Cuphead_FPS.zip" | sha256sum --check
+
+      - name: Inspect archive, engine, Mono runtime and Android readiness
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import collections, json, os, re, zipfile
+          from pathlib import Path
+
+          archive = Path("Cuphead_FPS.zip")
+          out = Path("cuphead-source-audit")
+          out.mkdir(exist_ok=True)
+          report = []
+          with zipfile.ZipFile(archive) as z:
+              infos = [i for i in z.infolist() if not i.is_dir()]
+              names = [i.filename for i in infos]
+              ext = collections.Counter(Path(n).suffix.lower() or "[no extension]" for n in names)
+              report += [
+                  "CUPHEAD 3D — RELEASE FUN SOURCE AUDIT",
+                  f"Archive bytes: {archive.stat().st_size}",
+                  f"Files: {len(infos)}",
+                  f"Uncompressed bytes: {sum(i.file_size for i in infos)}",
+                  "",
+                  "EXTENSION COUNTS:",
+              ]
+              report += [f"{k}: {v}" for k,v in ext.most_common()]
+              markers = [
+                  "Assembly-CSharp.dll", "Assembly-CSharp-firstpass.dll",
+                  "UnityEngine.dll", "UnityEngine.CoreModule.dll", "UnityPlayer.dll",
+                  "MonoBleedingEdge", "mono", "libmono", "GameAssembly.dll",
+                  "global-metadata.dat", "il2cpp", "Managed", "Data/Managed",
+                  "libunity.so", "libil2cpp.so", "ProjectSettings/ProjectVersion.txt",
+                  "Packages/manifest.json", ".sln", ".csproj", "Godot", "Unreal",
+                  "Binaries/Win64", "Content/Paks"
+              ]
+              report += ["", "ENGINE / RUNTIME MARKERS:"]
+              for marker in markers:
+                  hits = [n for n in names if marker.lower() in n.lower()]
+                  if hits:
+                      report.append(f"{marker}: {len(hits)}")
+                      report.extend("  " + n for n in hits[:12])
+              report += ["", "TOP-LEVEL PATHS:"]
+              roots = sorted({n.split("/")[0] for n in names})
+              report += roots[:250]
+              report += ["", "PROJECT / RUNTIME METADATA CONTENTS:"]
+              candidates = [n for n in names if
+                  n.lower().endswith((".csproj", ".sln", ".config", ".runtimeconfig.json",
+                                      ".deps.json", "projectversion.txt", "manifest.json",
+                                      "globalgamemanagers", "boot.config", "readme.md"))]
+              for n in candidates[:80]:
+                  report.append(f"\n--- {n} ---")
+                  try:
+                      data = z.read(n)
+                      if len(data) <= 120_000 and b"\x00" not in data:
+                          report.append(data.decode("utf-8", "replace")[:12000])
+                      else:
+                          report.append(f"[binary or large metadata; {len(data)} bytes]")
+                  except Exception as e:
+                      report.append(f"[read error: {e}]")
+              report += ["", "LARGEST FILES:"]
+              report += [f"{i.file_size:>12}  {i.filename}" for i in sorted(infos, key=lambda x:x.file_size, reverse=True)[:60]]
+          text = "\n".join(report) + "\n"
+          Path(out / "REPORT.txt").write_text(text, encoding="utf-8")
+          print(text)
+          PY
+
+      - name: Upload audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuphead-fun-source-audit
+          path: cuphead-source-audit/REPORT.txt
+          if-no-files-found: error
+          retention-days: 14
