@@ -8,6 +8,8 @@ public sealed class MobileInput : MonoBehaviour
     private static bool jumpDown, dashDown, pauseDown, superDown, fireDown, fireUp, fireHeld, anyTapDown;
     private int moveId=-1, lookId=-1, jumpId=-1, dashId=-1, pauseId=-1, superId=-1, fireId=-1;
     private Vector2 moveOrigin, lastLook;
+    private bool showGameplayControls;
+    private float nextSceneCheck;
 
     public static Vector2 Move { get { Ensure(); return Application.isMobilePlatform ? move : new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical")); } }
     public static Vector2 LookDelta { get { Ensure(); return lookDelta; } }
@@ -34,6 +36,11 @@ public sealed class MobileInput : MonoBehaviour
     {
         jumpDown=dashDown=pauseDown=superDown=fireDown=fireUp=anyTapDown=false;
         lookDelta=Vector2.zero;
+        if (Time.unscaledTime >= nextSceneCheck)
+        {
+            showGameplayControls = FindObjectOfType<PlayerMovement>() != null;
+            nextSceneCheck = Time.unscaledTime + 0.5f;
+        }
         if (!Application.isMobilePlatform) return;
         for (int i=0;i<Input.touchCount;i++)
         {
@@ -73,11 +80,11 @@ public sealed class MobileInput : MonoBehaviour
 
     private void OnGUI()
     {
-        if (!Application.isMobilePlatform) return;
+        if (!Application.isMobilePlatform || !showGameplayControls) return;
         Color old=GUI.color; GUI.color=new Color(1f,1f,1f,.58f);
-        Zone(.17f,.24f,.12f,"MOVE"); Zone(.415f,.18f,.055f,"JUMP");
-        Zone(.87f,.20f,.085f,"FIRE"); Zone(.89f,.45f,.065f,"SUPER");
-        Zone(.70f,.45f,.065f,"DASH"); Zone(.95f,.92f,.045f,"II");
+        Zone(.17f,.24f,.12f,"MOVE"); Zone(.415f,.18f,.07f,"JUMP");
+        Zone(.87f,.20f,.085f,"FIRE"); Zone(.89f,.45f,.07f,"SUPER");
+        Zone(.70f,.45f,.07f,"DASH"); Zone(.95f,.92f,.07f,"II");
         GUI.color=old;
     }
     private static void Zone(float x,float y,float r,string label)
