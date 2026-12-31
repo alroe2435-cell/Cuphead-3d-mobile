@@ -1,0 +1,72 @@
+name: Cuphead 3D - Extract Original Unity Project
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: cuphead-asset-extraction
+  cancel-in-progress: false
+
+jobs:
+  extract-original-project:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Download original Windows release
+        env:
+          SOURCE_URL: https://github.com/alroe2435-cell/Cuphead-3d-mobile/releases/download/Fun/Cuphead_FPS.zip
+        run: |
+          set -euo pipefail
+          mkdir -p source tool output
+          curl -fL --retry 3 "$SOURCE_URL" -o source/Cuphead_FPS.zip
+          echo "7cc44ad58d656a8fbe666b6c102d3c370cf898ef23c7d6c78d8e504e88318ca1  source/Cuphead_FPS.zip" | sha256sum -c -
+          unzip -q source/Cuphead_FPS.zip -d source/game
+          find source/game -maxdepth 3 -type d -name 'Cuphead FPS_Data' -print -quit | grep -q .
+          echo "Original archive verified and extracted."
+
+      - name: Download AssetRipper 2.1.0
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/AssetRipper/AssetRipper/releases/download/2.1.0/AssetRipper_linux_x64.tar.xz -o tool/AssetRipper.tar.xz
+          echo "e16805bfc0161f5dd5387c2e8575c8ba3de871b7cb14c2410a9f74df3fa55e6f  tool/AssetRipper.tar.xz" | sha256sum -c -
+          tar -xJf tool/AssetRipper.tar.xz -C tool
+          chmod +x tool/AssetRipper
+
+      - name: Load original game and export Unity project
+        run: |
+          set -euo pipefail
+          GAME_ROOT="$(find "$GITHUB_WORKSPACE/source/game" -maxdepth 3 -type f -name 'Cuphead FPS.exe' -printf '%h\n' | head -n 1)"
+          test -n "$GAME_ROOT"
+          ./tool/AssetRipper --headless --port 8080 --log false > tool/assetripper.log 2>&1 &
+          RIPPER_PID=$!
+          cleanup() { kill "$RIPPER_PID" 2>/dev/null || true; }
+          trap cleanup EXIT
+          for i in $(seq 1 120); do
+            if curl -fsS http://127.0.0.1:8080/ >/dev/null; then break; fi
+            if ! kill -0 "$RIPPER_PID" 2>/dev/null; then cat tool/assetripper.log; exit 1; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8080/ >/dev/null
+          curl -fsS -X POST --data-urlencode "Path=$GAME_ROOT" http://127.0.0.1:8080/LoadFolder -o /dev/null
+          mkdir -p output/UnityProject
+          curl -fsS -X POST --data-urlencode "Path=$GITHUB_WORKSPACE/output/UnityProject" --data-urlencode "CreateSubfolder=false" http://127.0.0.1:8080/Export/UnityProject -o /dev/null
+          test -d output/UnityProject/Assets
+          test -d output/UnityProject/ProjectSettings
+          echo "Unity project export completed."
+          find output/UnityProject -type f | wc -l | tee output/file-count.txt
+          du -sh output/UnityProject | tee output/export-size.txt
+          find output/UnityProject/Assets -type f | sed 's/.*\.//' | tr '[:upper:]' '[:lower:]' | sort | uniq -c | sort -nr | head -40 > output/asset-extension-inventory.txt
+          cp tool/assetripper.log output/assetripper.log
+
+      - name: Upload reconstructed Unity project
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuphead-original-unity-project
+          path: output/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
