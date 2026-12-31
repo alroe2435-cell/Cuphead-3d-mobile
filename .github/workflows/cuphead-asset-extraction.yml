@@ -29,9 +29,9 @@ jobs:
           curl -fL --retry 3 --retry-all-errors "$SOURCE_URL" -o source/Cuphead_FPS.zip
           echo "7cc44ad58d656a8fbe666b6c102d3c370cf898ef23c7d6c78d8e504e88318ca1  source/Cuphead_FPS.zip" | sha256sum -c -
           unzip -q source/Cuphead_FPS.zip -d source/game
-          GAME_ROOT="$(find "$GITHUB_WORKSPACE/source/game" -maxdepth 3 -type f -name 'Cuphead FPS.exe' -printf '%h\\n' | head -n 1)"
+          GAME_ROOT="$(find "$GITHUB_WORKSPACE/source/game" -maxdepth 3 -type f -name 'Cuphead FPS.exe' -printf '%h\n' | head -n 1)"
           test -n "$GAME_ROOT"
-          printf '%s\\n' "$GAME_ROOT" > output/game-root.txt
+          printf '%s\n' "$GAME_ROOT" > output/game-root.txt
           echo "Original archive verified and extracted: $GAME_ROOT"
 
       - name: Download AssetRipper 2.1.0
@@ -86,7 +86,7 @@ jobs:
           echo "Unity project export completed."
           find "$PROJECT_ROOT" -type f | wc -l | tee output/file-count.txt
           du -sh "$PROJECT_ROOT" | tee output/export-size.txt
-          find "$PROJECT_ROOT/Assets" -type f | sed 's/.*\\.//' | tr '[:upper:]' '[:lower:]' | sort | uniq -c | sort -nr | head -40 > output/asset-extension-inventory.txt
+          find "$PROJECT_ROOT/Assets" -type f | sed 's/.*\.//' | tr '[:upper:]' '[:lower:]' | sort | uniq -c | sort -nr | head -40 > output/asset-extension-inventory.txt
           tar -czf output/cuphead-original-unity-project.tar.gz -C "$PROJECT_ROOT" .
           tar -tzf output/cuphead-original-unity-project.tar.gz > output/archive-file-list.txt
           ARCHIVE_COUNT="$(wc -l < output/archive-file-list.txt)"
