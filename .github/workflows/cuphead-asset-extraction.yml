@@ -29,9 +29,9 @@ jobs:
           curl -fL --retry 3 --retry-all-errors "$SOURCE_URL" -o source/Cuphead_FPS.zip
           echo "7cc44ad58d656a8fbe666b6c102d3c370cf898ef23c7d6c78d8e504e88318ca1  source/Cuphead_FPS.zip" | sha256sum -c -
           unzip -q source/Cuphead_FPS.zip -d source/game
-          GAME_ROOT="$(find "$GITHUB_WORKSPACE/source/game" -maxdepth 3 -type f -name 'Cuphead FPS.exe' -printf '%h\n' | head -n 1)"
+          GAME_ROOT="$(find "$GITHUB_WORKSPACE/source/game" -maxdepth 3 -type f -name 'Cuphead FPS.exe' -printf '%h\\n' | head -n 1)"
           test -n "$GAME_ROOT"
-          printf '%s\n' "$GAME_ROOT" > output/game-root.txt
+          printf '%s\\n' "$GAME_ROOT" > output/game-root.txt
           echo "Original archive verified and extracted: $GAME_ROOT"
 
       - name: Download AssetRipper 2.1.0
@@ -48,9 +48,10 @@ jobs:
 
       - name: Load original game and export Unity project
         run: |
-          set -uo pipefail
+          set -euo pipefail
           GAME_ROOT="$(cat output/game-root.txt)"
-          mkdir -p output/UnityProject
+          EXPORT_ROOT="$GITHUB_WORKSPACE/reconstructed"
+          mkdir -p "$EXPORT_ROOT"
           "$RIPPER_BIN" --headless --port 8080 --log-path "$GITHUB_WORKSPACE/output/assetripper.log" > output/assetripper-console.log 2>&1 &
           RIPPER_PID=$!
           echo "$RIPPER_PID" > output/assetripper.pid
@@ -78,13 +79,21 @@ jobs:
           fi
           echo "AssetRipper local server is reachable."
           curl --connect-timeout 10 --max-time 7200 -fsS -X POST --data-urlencode "Path=$GAME_ROOT" http://127.0.0.1:8080/LoadFolder -o output/load-response.txt
-          curl --connect-timeout 10 --max-time 7200 -fsS -X POST --data-urlencode "Path=$GITHUB_WORKSPACE/output/UnityProject" --data-urlencode "CreateSubfolder=false" http://127.0.0.1:8080/Export/UnityProject -o output/export-response.txt
-          test -d output/UnityProject/Assets
-          test -d output/UnityProject/ProjectSettings
+          curl --connect-timeout 10 --max-time 7200 -fsS -X POST --data-urlencode "Path=$EXPORT_ROOT" --data-urlencode "CreateSubfolder=false" http://127.0.0.1:8080/Export/UnityProject -o output/export-response.txt
+          PROJECT_ROOT="$EXPORT_ROOT/ExportedProject"
+          test -d "$PROJECT_ROOT/Assets"
+          test -d "$PROJECT_ROOT/ProjectSettings"
           echo "Unity project export completed."
-          find output/UnityProject -type f | wc -l | tee output/file-count.txt
-          du -sh output/UnityProject | tee output/export-size.txt
-          find output/UnityProject/Assets -type f | sed 's/.*\.//' | tr '[:upper:]' '[:lower:]' | sort | uniq -c | sort -nr | head -40 > output/asset-extension-inventory.txt
+          find "$PROJECT_ROOT" -type f | wc -l | tee output/file-count.txt
+          du -sh "$PROJECT_ROOT" | tee output/export-size.txt
+          find "$PROJECT_ROOT/Assets" -type f | sed 's/.*\\.//' | tr '[:upper:]' '[:lower:]' | sort | uniq -c | sort -nr | head -40 > output/asset-extension-inventory.txt
+          tar -czf output/cuphead-original-unity-project.tar.gz -C "$PROJECT_ROOT" .
+          tar -tzf output/cuphead-original-unity-project.tar.gz > output/archive-file-list.txt
+          ARCHIVE_COUNT="$(wc -l < output/archive-file-list.txt)"
+          SOURCE_COUNT="$(find "$PROJECT_ROOT" -type f | wc -l)"
+          test "$ARCHIVE_COUNT" -ge "$SOURCE_COUNT"
+          sha256sum output/cuphead-original-unity-project.tar.gz | tee output/project-archive-sha256.txt
+          echo "Project archived without renaming or deleting original asset paths."
 
       - name: Upload extraction diagnostics
         if: always()
@@ -96,12 +105,12 @@ jobs:
           retention-days: 7
           compression-level: 1
 
-      - name: Upload reconstructed Unity project
+      - name: Upload reconstructed Unity project archive
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: cuphead-original-unity-project
-          path: output/UnityProject/
+          path: output/cuphead-original-unity-project.tar.gz
           if-no-files-found: error
           retention-days: 7
           compression-level: 1
