@@ -22,7 +22,14 @@ replace_once(source/"ShootManager.cs", 'Input.GetMouseButtonDown(0)', 'MobileInp
 replace_once(source/"ShootManager.cs", 'Input.GetMouseButton(0)', 'MobileInput.FireHeld')
 replace_once(source/"ShootManager.cs", 'Input.GetMouseButtonUp(0)', 'MobileInput.FireUp', 2)
 replace_once(source/"ShootManager.cs", 'Input.GetMouseButtonDown(1)', 'MobileInput.SuperDown', 2)
-replace_once(source/"CharacterDash.cs", 'Input.GetKeyDown((KeyCode)304)', '(Input.GetKeyDown((KeyCode)304) || MobileInput.DashDown)')
+# AssetRipper and ILSpy may spell the same Shift key differently.
+p = source/"CharacterDash.cs"
+text = p.read_text(encoding="utf-8")
+dash_pattern = r'Input\.GetKeyDown\(\s*(?:\(KeyCode\)\s*304|KeyCode\.LeftShift)\s*\)'
+text, count = re.subn(dash_pattern, lambda m: "(" + m.group(0) + " || MobileInput.DashDown)", text, count=1)
+if count != 1:
+    raise SystemExit("CharacterDash Shift input could not be identified safely")
+p.write_text(text, encoding="utf-8")
 
 # Replace the complete method so one pause press cannot pause and resume in the same frame.
 p = source/"GameManager.cs"
