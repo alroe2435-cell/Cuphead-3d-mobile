@@ -48,6 +48,9 @@ jobs:
           set -euo pipefail
           python3 android-port/apply-touch-controls.py project
           test -f project/Assets/Scripts/Assembly-CSharp/MobileInput.cs
+          mkdir -p project/Assets/Editor
+          cp android-port/CupheadAndroidBuildSettings.cs project/Assets/Editor/CupheadAndroidBuildSettings.cs
+          test -f project/Assets/Editor/CupheadAndroidBuildSettings.cs
           grep -q 'MobileInput.Move' project/Assets/Scripts/Assembly-CSharp/PlayerMovement.cs
           grep -q 'MobileInput.FireHeld' project/Assets/Scripts/Assembly-CSharp/ShootManager.cs
           echo "Touch controls applied and source-level assertions passed."
@@ -97,6 +100,7 @@ jobs:
           touch_patch=root/"ANDROID-TOUCH-PATCH.txt"
           add("Applied mobile input patch", touch_patch.read_text(errors="replace").splitlines() if touch_patch.exists() else ["Touch patch summary missing"])
           add("Android readiness checks", [
+              "Android build hook added: IL2CPP + ARMv7 (armeabi-v7a) + ARM64 (arm64-v8a), landscape orientation",
               "Android Build Support module: not proven by an exported project",
               "Android SDK/NDK/JDK configuration: not present as a guaranteed build environment",
               "Android ARMv7 and ARM64 native plugins: inspect inventory above; no assumption of compatibility",
