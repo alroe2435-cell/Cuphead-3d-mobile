@@ -1,1 +1,1 @@
-Trigger extraction for the updated touch patcher without the unsupported pause-menu assumption.
+Trigger final export for separate mobile patch report and patched Unity project artifact uploads.
