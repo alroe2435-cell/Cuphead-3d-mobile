@@ -1,0 +1,1 @@
+Trigger for the original Cuphead 3D Unity asset extraction workflow. No game assets or source files are modified by this marker.
