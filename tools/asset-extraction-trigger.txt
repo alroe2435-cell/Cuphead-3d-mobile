@@ -1,1 +1,1 @@
-Trigger for the original Cuphead 3D Unity asset extraction workflow and Android port preflight. No game assets or source files are modified by this marker.
+Trigger for the original Cuphead 3D Unity extraction and mobile input patch preflight. No original game assets are modified.
