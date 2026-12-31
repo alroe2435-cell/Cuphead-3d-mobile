@@ -1,0 +1,116 @@
+name: Cuphead Android Port - Mono Code Analysis
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/cuphead-mono-analysis.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  analyze-managed-code:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Download and verify original Windows release
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            "https://github.com/alroe2435-cell/Cuphead-3d-mobile/releases/download/Fun/Cuphead_FPS.zip" \
+            -o Cuphead_FPS.zip
+          echo "7cc44ad58d656a8fbe666b6c102d3c370cf898ef23c7d6c78d8e504e88318ca1  Cuphead_FPS.zip" | sha256sum --check
+
+      - name: Extract managed assemblies and identify Unity version
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p input output
+          python3 - <<'PY'
+          import re, zipfile
+          with zipfile.ZipFile("Cuphead_FPS.zip") as z:
+              wanted = [
+                  "Cuphead FPS_Data/Managed/Assembly-CSharp.dll",
+                  "Cuphead FPS_Data/Managed/Assembly-CSharp-firstpass.dll",
+                  "Cuphead FPS_Data/Managed/UnityEngine.dll",
+                  "Cuphead FPS_Data/globalgamemanagers",
+                  "Cuphead FPS_Data/boot.config"
+              ]
+              names=set(z.namelist())
+              for n in wanted:
+                  if n in names:
+                      dest="input/"+n.rsplit("/",1)[-1]
+                      open(dest,"wb").write(z.read(n))
+              data=z.read("Cuphead FPS_Data/globalgamemanagers")
+              hits=[]
+              for m in re.finditer(rb"\d{4}\.\d+\.\d+[abfp]?\d*",data):
+                  s=m.group().decode("ascii","ignore")
+                  if s not in hits: hits.append(s)
+              with open("output/unity-version-candidates.txt","w") as f:
+                  f.write("\n".join(hits) if hits else "No version string found in scanned metadata.")
+              print("Unity version candidates:", hits)
+          PY
+
+      - name: Install .NET SDK and ILSpy command-line decompiler
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Decompile game C# assemblies for inspection
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet tool install --global ilspycmd
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+          export PATH="$HOME/.dotnet/tools:$PATH"
+          mkdir -p output/Assembly-CSharp output/Assembly-CSharp-firstpass
+          ilspycmd -p -o output/Assembly-CSharp input/Assembly-CSharp.dll
+          ilspycmd -p -o output/Assembly-CSharp-firstpass input/Assembly-CSharp-firstpass.dll
+          find output -type f | sort | head -n 300 > output/decompiled-file-index.txt
+          echo "Decompiled source file count:"
+          find output/Assembly-CSharp output/Assembly-CSharp-firstpass -type f | wc -l
+
+      - name: Create managed-code inventory
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          roots=[Path("output/Assembly-CSharp"),Path("output/Assembly-CSharp-firstpass")]
+          files=[p for r in roots for p in r.rglob("*.cs")]
+          report=["CUPHEAD 3D — MANAGED CODE INVENTORY",f"Decompiled C# files: {len(files)}",""]
+          patterns={
+            "Unity lifecycle / scenes":r"\b(Awake|Start|Update|FixedUpdate|LateUpdate|OnEnable|OnDisable|LoadScene|SceneManager)\b",
+            "Input":r"\b(Input|GetKey|GetButton|GetAxis|Touch|InputSystem)\b",
+            "Player / movement":r"(?i)player|movement|controller|motor|jump|dash",
+            "Camera":r"(?i)camera|cinemachine",
+            "Audio":r"(?i)audio|sound|music",
+            "UI":r"(?i)canvas|button|eventsystem|textmeshpro|\.ui",
+            "Persistence":r"(?i)playerprefs|sqlite|save|serialize",
+            "Platform-specific":r"(?i)windows|win32|kernel32|directx|d3d|registry|system\.windows"
+          }
+          for label,pat in patterns.items():
+              matches=[]
+              rx=re.compile(pat)
+              for p in files:
+                  try:
+                      for i,line in enumerate(p.read_text(errors="ignore").splitlines(),1):
+                          if rx.search(line):
+                              matches.append(f"{p}:{i}: {line.strip()[:220]}")
+                              if len(matches)>=120: break
+                  except Exception: pass
+                  if len(matches)>=120: break
+              report += [f"## {label} ({len(matches)} shown)",*matches,""]
+          Path("output/managed-code-inventory.txt").write_text("\n".join(report))
+          print("\n".join(report[:220]))
+          PY
+
+      - name: Upload decompiled code and inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuphead-mono-code-analysis
+          path: output/
+          if-no-files-found: error
+          retention-days: 14
