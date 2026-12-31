@@ -38,14 +38,17 @@ jobs:
           curl -fL --retry 3 https://github.com/AssetRipper/AssetRipper/releases/download/2.1.0/AssetRipper_linux_x64.tar.xz -o tool/AssetRipper.tar.xz
           echo "e16805bfc0161f5dd5387c2e8575c8ba3de871b7cb14c2410a9f74df3fa55e6f  tool/AssetRipper.tar.xz" | sha256sum -c -
           tar -xJf tool/AssetRipper.tar.xz -C tool
-          chmod +x tool/AssetRipper
+          RIPPER_BIN="$(find tool -maxdepth 3 -type f -perm -111 -print -quit)"
+          test -n "$RIPPER_BIN"
+          echo "AssetRipper executable: $RIPPER_BIN"
+          echo "RIPPER_BIN=$RIPPER_BIN" >> "$GITHUB_ENV"
 
       - name: Load original game and export Unity project
         run: |
           set -euo pipefail
           GAME_ROOT="$(find "$GITHUB_WORKSPACE/source/game" -maxdepth 3 -type f -name 'Cuphead FPS.exe' -printf '%h\n' | head -n 1)"
           test -n "$GAME_ROOT"
-          ./tool/AssetRipper --headless --port 8080 --log false > tool/assetripper.log 2>&1 &
+          "$RIPPER_BIN" --headless --port 8080 --log false > tool/assetripper.log 2>&1 &
           RIPPER_PID=$!
           cleanup() { kill "$RIPPER_PID" 2>/dev/null || true; }
           trap cleanup EXIT
