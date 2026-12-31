@@ -118,11 +118,21 @@ jobs:
           tar -tzf report/cuphead-android-patched-project.tar.gz > report/patched-project-file-list.txt
           sha256sum report/cuphead-android-patched-project.tar.gz | tee report/patched-project-sha256.txt
 
-      - name: Upload Android port preflight and patched source
+      - name: Upload Android port preflight report
         uses: actions/upload-artifact@v4
         with:
-          name: cuphead-android-port-preflight
-          path: report/
+          name: cuphead-android-port-report
+          path: |
+            report/ANDROID-PORT-PREFLIGHT.txt
+            report/patched-project-sha256.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload patched Unity source project
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuphead-android-patched-project
+          path: report/cuphead-android-patched-project.tar.gz
           if-no-files-found: error
           retention-days: 14
           compression-level: 1
