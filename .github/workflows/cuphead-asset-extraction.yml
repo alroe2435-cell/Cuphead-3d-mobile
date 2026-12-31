@@ -29,9 +29,9 @@ jobs:
           curl -fL --retry 3 --retry-all-errors "$SOURCE_URL" -o source/Cuphead_FPS.zip
           echo "7cc44ad58d656a8fbe666b6c102d3c370cf898ef23c7d6c78d8e504e88318ca1  source/Cuphead_FPS.zip" | sha256sum -c -
           unzip -q source/Cuphead_FPS.zip -d source/game
-          GAME_ROOT="$(find "$GITHUB_WORKSPACE/source/game" -maxdepth 3 -type f -name 'Cuphead FPS.exe' -printf '%h\\n' | head -n 1)"
+          GAME_ROOT="$(find "$GITHUB_WORKSPACE/source/game" -maxdepth 3 -type f -name 'Cuphead FPS.exe' -printf '%h\n' | head -n 1)"
           test -n "$GAME_ROOT"
-          printf '%s\\n' "$GAME_ROOT" > output/game-root.txt
+          printf '%s\n' "$GAME_ROOT" > output/game-root.txt
           echo "Original archive verified and extracted: $GAME_ROOT"
 
       - name: Download AssetRipper 2.1.0
@@ -51,7 +51,7 @@ jobs:
           set -uo pipefail
           GAME_ROOT="$(cat output/game-root.txt)"
           mkdir -p output/UnityProject
-          "$RIPPER_BIN" --headless --port 8080 --logPath "$GITHUB_WORKSPACE/output/assetripper.log" > output/assetripper-console.log 2>&1 &
+          "$RIPPER_BIN" --headless --port 8080 --log-path "$GITHUB_WORKSPACE/output/assetripper.log" > output/assetripper-console.log 2>&1 &
           RIPPER_PID=$!
           echo "$RIPPER_PID" > output/assetripper.pid
           cleanup() { kill "$RIPPER_PID" 2>/dev/null || true; }
@@ -84,7 +84,7 @@ jobs:
           echo "Unity project export completed."
           find output/UnityProject -type f | wc -l | tee output/file-count.txt
           du -sh output/UnityProject | tee output/export-size.txt
-          find output/UnityProject/Assets -type f | sed 's/.*\\.//' | tr '[:upper:]' '[:lower:]' | sort | uniq -c | sort -nr | head -40 > output/asset-extension-inventory.txt
+          find output/UnityProject/Assets -type f | sed 's/.*\.//' | tr '[:upper:]' '[:lower:]' | sort | uniq -c | sort -nr | head -40 > output/asset-extension-inventory.txt
 
       - name: Upload extraction diagnostics
         if: always()
