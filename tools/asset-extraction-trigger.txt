@@ -1,1 +1,1 @@
-Trigger final export for separate mobile patch report and patched Unity project artifact uploads.
+Trigger final patched export with Android wide-screen aspect-ratio setting.
