@@ -1,0 +1,102 @@
+name: Cuphead Android Port - Reconstructed Project Preflight
+
+on:
+  workflow_run:
+    workflows: ["Cuphead 3D - Extract Original Unity Project"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Successful AssetRipper workflow run ID
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  inspect-reconstructed-project:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Download reconstructed Unity project
+        uses: actions/download-artifact@v4
+        with:
+          name: cuphead-original-unity-project
+          path: incoming
+          run-id: ${{ github.event_name == 'workflow_dispatch' && inputs.source_run_id || github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract project archive
+        run: |
+          set -euo pipefail
+          mkdir -p project report
+          ARCHIVE="$(find incoming -maxdepth 2 -type f -name 'cuphead-original-unity-project.tar.gz' -print -quit)"
+          test -n "$ARCHIVE"
+          tar -xzf "$ARCHIVE" -C project
+          test -d project/Assets
+          test -d project/ProjectSettings
+          echo "Project archive extracted and required folders verified."
+
+      - name: Audit Android portability and create implementation map
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import collections, json, re
+          root=Path("project")
+          assets=root/"Assets"
+          settings=root/"ProjectSettings"
+          report=[]
+          def add(title, values):
+              report.append("\n## "+title)
+              report.extend(str(x) for x in values)
+          report += ["CUPHEAD 3D — ANDROID PORT PREFLIGHT", "This is a static project audit; it does not claim an Android build or device test."]
+          pv=settings/"ProjectVersion.txt"
+          add("Unity editor version", pv.read_text(errors="replace").splitlines() if pv.exists() else ["ProjectVersion.txt missing"])
+          manifest=root/"Packages"/"manifest.json"
+          if manifest.exists():
+              try:
+                  deps=json.loads(manifest.read_text()).get("dependencies",{})
+                  add("Unity package dependencies", [f"{k}: {v}" for k,v in sorted(deps.items())])
+              except Exception as e: add("Unity package dependencies", [f"Manifest parse failed: {e}"])
+          else: add("Unity package dependencies", ["Packages/manifest.json missing"])
+          files=[p for p in assets.rglob("*") if p.is_file()]
+          ext=collections.Counter(p.suffix.lower() or "[no extension]" for p in files)
+          add("Asset inventory", [f"Total files: {len(files)}",f"Total bytes: {sum(p.stat().st_size for p in files)}"]+[f"{k}: {v}" for k,v in ext.most_common()])
+          def matches(pattern):
+              return sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file() and pattern(p))
+          add("Scenes", matches(lambda p:p.suffix.lower()==".unity"))
+          add("Prefabs", matches(lambda p:p.suffix.lower()==".prefab")[:500])
+          add("Managed C# source files", matches(lambda p:p.suffix.lower()==".cs")[:1000])
+          add("Managed/native plugin binaries", matches(lambda p:p.suffix.lower() in {".dll",".so",".aar",".jar",".dylib",".bundle"})[:1000])
+          add("Android-specific files", matches(lambda p:"android" in str(p).lower() or p.suffix.lower() in {".aar",".so"}))
+          add("Input configuration", matches(lambda p:any(x in p.name.lower() for x in ["input","control","keybind"]))[:300])
+          for name in ["ProjectSettings.asset","EditorBuildSettings.asset","GraphicsSettings.asset","QualitySettings.asset","TagManager.asset","InputManager.asset","DynamicsManager.asset","TimeManager.asset"]:
+              p=settings/name
+              if p.exists():
+                  txt=p.read_text(errors="replace")
+                  add(name, [line[:240] for line in txt.splitlines() if re.search(r"(?i)android|activeInputHandler|m_enabled|m_EditorVersion|scriptingBackend|apiCompatibility|graphicsJobs|colorSpace|m_Scenes|path:",line)][:180])
+          player=settings/"ProjectSettings.asset"
+          if player.exists():
+              txt=player.read_text(errors="replace")
+              add("Platform/build-setting markers", [line.strip()[:240] for line in txt.splitlines() if re.search(r"(?i)Android|iPhone|Standalone|scriptingBackend|apiCompatibility|bundleVersion|companyName|productName|graphicsApi|vulkan|gles",line)][:300])
+          add("Android readiness checks", [
+              "Android Build Support module: not proven by an exported project",
+              "Android SDK/NDK/JDK configuration: not present as a guaranteed build environment",
+              "Android ARMv7 and ARM64 native plugins: inspect inventory above; no assumption of compatibility",
+              "Unity Editor build/license: required for a normal Unity Android player build; AssetRipper export is not a player builder",
+              "A reconstructed project is not equivalent to the original Unity authoring project or original source code"
+          ])
+          Path("report/ANDROID-PORT-PREFLIGHT.txt").write_text("\n".join(report)+"\n")
+          print("\n".join(report[:260]))
+          PY
+
+      - name: Upload Android port preflight report
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuphead-android-port-preflight
+          path: report/ANDROID-PORT-PREFLIGHT.txt
+          if-no-files-found: error
+          retention-days: 14
