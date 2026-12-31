@@ -1,1 +1,1 @@
-Trigger for the original Cuphead 3D Unity extraction and mobile input patch preflight. No original game assets are modified.
+Trigger extraction for the revised AssetRipper-compatible Android touch patch. Original source assets remain unchanged.
