@@ -22,7 +22,6 @@ replace_once(source/"ShootManager.cs", 'Input.GetMouseButtonDown(0)', 'MobileInp
 replace_once(source/"ShootManager.cs", 'Input.GetMouseButton(0)', 'MobileInput.FireHeld')
 replace_once(source/"ShootManager.cs", 'Input.GetMouseButtonUp(0)', 'MobileInput.FireUp', 2)
 replace_once(source/"ShootManager.cs", 'Input.GetMouseButtonDown(1)', 'MobileInput.SuperDown', 2)
-# AssetRipper and ILSpy may spell the same Shift key differently.
 p = source/"CharacterDash.cs"
 text = p.read_text(encoding="utf-8")
 dash_pattern = r'Input\.GetKeyDown\(\s*(?:\(KeyCode\)\s*304|KeyCode\.LeftShift)\s*\)'
@@ -31,7 +30,6 @@ if count != 1:
     raise SystemExit("CharacterDash Shift input could not be identified safely")
 p.write_text(text, encoding="utf-8")
 
-# Replace the complete method so one pause press cannot pause and resume in the same frame.
 p = source/"GameManager.cs"
 text = p.read_text(encoding="utf-8")
 pattern = r'private void Update\(\)\s*\{.*?\n\t\}'
@@ -60,38 +58,22 @@ text, count = re.subn(pattern, replacement, text, count=1, flags=re.S)
 if count != 1:
     raise SystemExit("GameManager.Update could not be patched safely")
 p.write_text(text, encoding="utf-8")
+
 replace_once(source/"TutorialManager.cs", 'Input.GetMouseButtonDown(0)', 'MobileInput.AnyTapDown')
+replace_once(source/"TutorialManager.cs", 'Input.GetKeyDown((KeyCode)27)', '(Input.GetKeyDown((KeyCode)27) || MobileInput.PauseDown)')
+replace_once(source/"LevelSelectManager.cs", 'Input.GetKeyDown((KeyCode)27)', '(Input.GetKeyDown((KeyCode)27) || MobileInput.PauseDown)')
+replace_once(source/"Interactable.cs", 'if (isInRange && Input.GetKeyDown(interactKey))', 'if (isInRange && (Input.GetKeyDown(interactKey) || MobileInput.InteractDown))')
+replace_once(source/"WDragRotation.cs", 'Input.GetAxisRaw("Mouse X") * multiplier', 'Input.GetAxisRaw("Mouse X") * multiplier + MobileInput.LookDelta.x * multiplier * 0.01f')
+replace_once(source/"WDragRotation.cs", 'Input.GetAxisRaw("Mouse Y") * multiplier', 'Input.GetAxisRaw("Mouse Y") * multiplier + MobileInput.LookDelta.y * multiplier * 0.01f')
+replace_once(source/"SG.cs", 'Input.GetButtonDown("Fire1")', '(Input.GetButtonDown("Fire1") || MobileInput.FireDown)')
+replace_once(source/"SG.cs", 'Input.GetButtonDown("Fire2")', '(Input.GetButtonDown("Fire2") || MobileInput.SuperDown)')
 
-# Touch movement also drives the original walk animation and footstep loop.
-p = source/"PlayerMovement.cs"
-text = p.read_text(encoding="utf-8")
-pattern = r'private void PlayerMovementAnim\(\)\s*\{.*?\n\t\}'
-replacement = '''private void PlayerMovementAnim()
-\t{
-\t\tbool moving = MobileInput.Move.sqrMagnitude > 0.01f || Input.GetKey((KeyCode)119) || Input.GetKey((KeyCode)97) || Input.GetKey((KeyCode)115) || Input.GetKey((KeyCode)100);
-\t\tif (moving)
-\t\t{
-\t\t\tplayerAnim.SetFloat("Speed", 1f);
-\t\t\tif (!sfxPlayer.isPlaying) sfxPlayer.Play();
-\t\t}
-\t\telse
-\t\t{
-\t\t\tplayerAnim.SetFloat("Speed", 0f);
-\t\t\tsfxPlayer.Stop();
-\t\t}
-\t}'''
-text, count = re.subn(pattern, replacement, text, count=1, flags=re.S)
-if count != 1:
-    raise SystemExit("PlayerMovementAnim could not be patched safely")
-p.write_text(text, encoding="utf-8")
-
-# Keep the original assets and scene references; only add one input adapter and patch gameplay input.
 repo_mobile = Path(__file__).with_name("MobileInput.cs")
 shutil.copy2(repo_mobile, source/"MobileInput.cs")
 summary = [
     "Mobile touch patch applied to the AssetRipper-exported source tree.",
-    "Modified: PlayerMovement, MouseLook, ShootManager, CharacterDash, GameManager, TutorialManager.",
-    "Added: MobileInput.cs (virtual movement, swipe look, jump, fire, super, dash, pause).",
+    "Modified: PlayerMovement, MouseLook, ShootManager, CharacterDash, GameManager, TutorialManager, LevelSelectManager, Interactable, WDragRotation, SG.",
+    "Added: MobileInput.cs (virtual movement, swipe look, jump, fire, super, dash, pause, contextual interact).",
     "Original scenes, prefabs, textures, models, audio, and animation assets were not modified.",
     "This patch is source-level only; Unity compilation and APK runtime remain separate verification gates."
 ]
