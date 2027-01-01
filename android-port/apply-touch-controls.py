@@ -60,7 +60,13 @@ if count != 1:
 p.write_text(text, encoding="utf-8")
 
 replace_once(source/"TutorialManager.cs", 'Input.GetMouseButtonDown(0)', 'MobileInput.AnyTapDown')
-replace_once(source/"TutorialManager.cs", 'Input.GetKeyDown((KeyCode)27)', '(Input.GetKeyDown((KeyCode)27) || MobileInput.PauseDown)')
+p = source/"TutorialManager.cs"
+text = p.read_text(encoding="utf-8")
+escape_pattern = r'Input\.GetKeyDown\(\s*(?:\(KeyCode\)\s*27|KeyCode\.Escape)\s*\)'
+text, count = re.subn(escape_pattern, lambda m: "(" + m.group(0) + " || MobileInput.PauseDown)", text, count=1)
+if count != 1:
+    raise SystemExit("TutorialManager Escape input could not be identified safely")
+p.write_text(text, encoding="utf-8")
 replace_once(source/"LevelSelectManager.cs", 'Input.GetKeyDown((KeyCode)27)', '(Input.GetKeyDown((KeyCode)27) || MobileInput.PauseDown)')
 replace_once(source/"Interactable.cs", 'if (isInRange && Input.GetKeyDown(interactKey))', 'if (isInRange && (Input.GetKeyDown(interactKey) || MobileInput.InteractDown))')
 replace_once(source/"WDragRotation.cs", 'Input.GetAxisRaw("Mouse X") * multiplier', 'Input.GetAxisRaw("Mouse X") * multiplier + MobileInput.LookDelta.x * multiplier * 0.01f')
