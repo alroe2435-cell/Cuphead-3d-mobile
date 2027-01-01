@@ -1,2 +1,3 @@
 Re-export original Cuphead 3D project with expanded mobile controls: touch movement, look, jump, fire, super, dash, pause, tutorial, level selection, contextual interact.
 Re-run after fixing AssetRipper TutorialManager Escape key detection.
+Re-run after adding LevelSelectManager Escape enum compatibility.
