@@ -1,1 +1,1 @@
-Trigger final patched export with Android wide-screen aspect-ratio setting.
+Re-export original Cuphead 3D project with expanded mobile controls: touch movement, look, jump, fire, super, dash, pause, tutorial, level selection, contextual interact.
